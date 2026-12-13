@@ -32,6 +32,9 @@ jobs:
       # time when it was cached (always older than clone). By updating timestamp we avoid unnecessary build.
       # Cache key includes get_redis.sh file hash so there is no risk of using stale binary.
 
+    - name: Build redis server (fork proof only)
+      run: make -C integration redis_src/redis-server
+
     - name: Test
       run: make ci
 
