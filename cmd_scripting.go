@@ -3,7 +3,6 @@ package miniredis
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -124,14 +123,14 @@ func (m *Miniredis) runLuaScript(c *server.Peer, sha, script string, readOnly bo
 func doScript(l *lua.LState, script string) error {
 	proto, err := compile(script)
 	if err != nil {
-		return errors.New(errLuaParseError(err))
+		return fmt.Errorf(errLuaParseError(err))
 	}
 
 	lfunc := l.NewFunctionFromProto(proto)
 	l.Push(lfunc)
 	if err := l.PCall(0, lua.MultRet, nil); err != nil {
 		// ensure we wrap with the correct format.
-		return errors.New(errLuaParseError(err))
+		return fmt.Errorf(errLuaParseError(err))
 	}
 
 	return nil
