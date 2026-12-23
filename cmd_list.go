@@ -908,7 +908,9 @@ func (m *Miniredis) cmdRpoplpush(c *server.Peer, cmd string, args []string) {
 			c.WriteError(msgWrongType)
 			return
 		}
-		c.WriteBulk(db.listMove(src, dst, "right", "left"))
+		elem := db.listPop(src)
+		db.listLpush(dst, elem)
+		c.WriteBulk(elem)
 	})
 }
 
@@ -946,7 +948,9 @@ func (m *Miniredis) cmdBrpoplpush(c *server.Peer, cmd string, args []string) {
 			if len(db.listKeys[opts.src]) == 0 {
 				return false
 			}
-			c.WriteBulk(db.listMove(opts.src, opts.dst, "right", "left"))
+			elem := db.listPop(opts.src)
+			db.listLpush(opts.dst, elem)
+			c.WriteBulk(elem)
 			return true
 		},
 		func(c *server.Peer) {
@@ -990,7 +994,21 @@ func (m *Miniredis) cmdLmove(c *server.Peer, cmd string, args []string) {
 			c.WriteError(msgWrongType)
 			return
 		}
-		c.WriteBulk(db.listMove(opts.src, opts.dst, opts.srcDir, opts.dstDir))
+		var elem string
+		switch opts.srcDir {
+		case "left":
+			elem = db.listLpop(opts.src)
+		case "right":
+			elem = db.listPop(opts.src)
+		}
+
+		switch opts.dstDir {
+		case "left":
+			db.listLpush(opts.dst, elem)
+		case "right":
+			db.listPush(opts.dst, elem)
+		}
+		c.WriteBulk(elem)
 	})
 }
 
@@ -1036,7 +1054,28 @@ func (m *Miniredis) cmdBlmove(c *server.Peer, cmd string, args []string) {
 				return true
 			}
 
-			c.WriteBulk(db.listMove(opts.src, opts.dst, opts.srcDir, opts.dstDir))
+			var (
+				elem string
+				ttl  = db.ttl[opts.src] // in case we empty the array (deletes the entry)
+			)
+			switch opts.srcDir {
+			case "left":
+				elem = db.listLpop(opts.src)
+			case "right":
+				elem = db.listPop(opts.src)
+			}
+
+			switch opts.dstDir {
+			case "left":
+				db.listLpush(opts.dst, elem)
+			case "right":
+				db.listPush(opts.dst, elem)
+			}
+			if ttl > 0 {
+				db.ttl[opts.dst] = ttl
+			}
+
+			c.WriteBulk(elem)
 			return true
 		},
 		func(c *server.Peer) {
