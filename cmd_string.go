@@ -61,7 +61,6 @@ func (m *Miniredis) cmdSet(c *server.Peer, cmd string, args []string) {
 		keepttl bool // set keepttl
 		ttlSet  bool
 		ttl     time.Duration
-		expired bool // EXAT/PXAT is not in the future
 		get     bool
 		ifeq    bool // set iff value equals match
 		ifne    bool // set iff value differs from match
@@ -128,7 +127,6 @@ func (m *Miniredis) cmdSet(c *server.Peer, cmd string, args []string) {
 
 			if arg == "PXAT" || arg == "EXAT" {
 				opts.ttl = m.at(expire, timeUnit)
-				opts.expired = opts.ttl <= 0
 			} else {
 				opts.ttl = time.Duration(expire) * timeUnit
 			}
@@ -209,11 +207,10 @@ func (m *Miniredis) cmdSet(c *server.Peer, cmd string, args []string) {
 		if !readonly {
 			db.del(opts.key, true) // be sure to remove existing values of other type keys.
 			// a vanilla SET clears the expire
-			db.stringSet(opts.key, opts.value)
-			switch {
-			case opts.expired:
-				db.del(opts.key, true)
-			case opts.ttl != 0:
+			if opts.ttl >= 0 { // EXAT/PXAT can expire right away
+				db.stringSet(opts.key, opts.value)
+			}
+			if opts.ttl != 0 {
 				db.ttl[opts.key] = opts.ttl
 			}
 		}
@@ -414,7 +411,6 @@ func (m *Miniredis) cmdGetex(c *server.Peer, cmd string, args []string) {
 		key     string
 		ttl     time.Duration
 		persist bool // remove existing TTL on the key.
-		expired bool // EXAT/PXAT is not in the future
 	}
 
 	opts.key, args = args[0], args[1:]
@@ -451,7 +447,6 @@ func (m *Miniredis) cmdGetex(c *server.Peer, cmd string, args []string) {
 
 			if arg == "PXAT" || arg == "EXAT" {
 				opts.ttl = m.at(expire, timeUnit)
-				opts.expired = opts.ttl <= 0
 			} else {
 				opts.ttl = time.Duration(expire) * timeUnit
 			}
@@ -474,21 +469,18 @@ func (m *Miniredis) cmdGetex(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
-		value := db.stringGet(opts.key)
 		switch {
 		case opts.persist:
 			if _, ok := db.ttl[opts.key]; ok {
 				delete(db.ttl, opts.key)
 				db.incr(opts.key)
 			}
-		case opts.expired:
-			db.del(opts.key, true)
 		case opts.ttl != 0:
 			db.ttl[opts.key] = opts.ttl
 			db.incr(opts.key)
 		}
 
-		c.WriteBulk(value)
+		c.WriteBulk(db.stringGet(opts.key))
 	})
 }
 

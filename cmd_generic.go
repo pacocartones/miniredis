@@ -577,20 +577,14 @@ func (m *Miniredis) cmdRestore(c *server.Peer, cmd string, args []string) {
 			return
 		}
 
-		db.del(opts.key, true) // REPLACE also clears the TTL
-
-		newTTL := time.Duration(ttl) * time.Millisecond
-		if opts.absTtl && ttl != 0 {
-			newTTL = m.at(int64(ttl), time.Millisecond)
-			if newTTL <= 0 { // ABSTTL can expire right away
-				c.WriteOK()
-				return
-			}
-		}
-
 		db.stringSet(opts.key, opts.serializedValue)
+
 		if ttl != 0 {
-			db.ttl[opts.key] = newTTL
+			if opts.absTtl {
+				db.ttl[opts.key] = m.at(int64(ttl), time.Millisecond)
+			} else {
+				db.ttl[opts.key] = time.Duration(ttl) * time.Millisecond
+			}
 		}
 
 		c.WriteOK()
